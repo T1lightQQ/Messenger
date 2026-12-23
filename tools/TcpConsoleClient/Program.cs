@@ -4,18 +4,6 @@ using System.Text;
 using System.Text.Json;
 using Messenger.Shared;
 
-// Консольный клиент MiniMessenger — инструмент приёмки (ТЗ 8.2: «Два консольных клиента
-// (переделанный клиент занятия 1): auth → сообщения в общий чат и лично; сервер переживает
-// резкое закрытие клиента»). Сценарий — ТЗ 4.5: вход по HTTP → токен → auth по TCP →
-// send/message/presence/ping; каждые 3 с UDP-сигнал «MINIMSG ALIVE <токен>» (ТЗ 4.4) —
-// чтобы другие видели нас в сети; при закрытии — закрыть TCP, остановить heartbeat и
-// выполнить logout по HTTP.
-// Команды: /users — список пользователей; /w <логин или #id> <текст> — личное сообщение;
-// /quit — штатный выход (logout). Ctrl+C — резкое закрытие (сервер должен пережить).
-// Клиент намеренно вне Messenger.slnx: в решении ТЗ раздел 2 закрепляет четыре проекта.
-// Сборка/запуск: dotnet build tools\TcpConsoleClient
-//               dotnet run --project tools\TcpConsoleClient -- [адрес сервера]
-
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 string host = args.Length > 0 ? args[0] : "127.0.0.1";
@@ -31,7 +19,6 @@ async Task<int> RunAsync()
 {
     using HttpClient http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
-    // --- 1. Вход по HTTP (ТЗ 4.5.2): логин/пароль → токен. ---
     string? token = null;
     UserDto me = new(0, "", false, null);
     while (token == null)
@@ -72,16 +59,15 @@ async Task<int> RunAsync()
                 Console.WriteLine($"Регистрация не удалась ({regCode}): {ExtractError(regBody)}");
                 return 1;
             }
-            continue; // повторить вход
+            continue;
         }
         Console.WriteLine($"Вход не удался ({code}): {ExtractError(body)}");
         return 1;
     }
     Console.WriteLine($"Добро пожаловать, {me.UserName}!");
 
-    // --- 2. TCP: подключение и аутентификация (ТЗ 4.3, 4.5.5). ---
     TcpClient tcp = new();
-    NetworkStream stream = null!; // присваивается при подключении
+    NetworkStream stream = null!;
     try
     {
         await tcp.ConnectAsync(host, Protocol.TcpPort);
@@ -97,7 +83,6 @@ async Task<int> RunAsync()
     bool graceful = false;
     SemaphoreSlim writeLock = new(1, 1);
 
-    // Отправка кадра под блокировкой записи: в клиенте пишут два места — командный ввод и ping.
     async Task<bool> SendPacketAsync(string type, object? data)
     {
         string json = JsonSerializer.Serialize(Packet.Create(type, data), Protocol.Json);
@@ -143,8 +128,6 @@ async Task<int> RunAsync()
                 break;
 
             case "presence":
-                // Данные {"userId","userName","isOnline"}; DTO для presence в ТЗ раздел 2 не
-                // закреплён, поэтому разбираем локальным рекордом (на этапе 7 так же в ClientCore).
                 PresenceData? p = SafeGetData<PresenceData>(packet);
                 if (p != null)
                     Console.WriteLine($"* {p.UserName} теперь {(p.IsOnline ? "в сети" : "не в сети")}");
@@ -156,7 +139,7 @@ async Task<int> RunAsync()
                 break;
 
             case "pong":
-                break; // ответ на ping — не засоряем консоль
+                break;
 
             default:
                 Console.WriteLine($"[сервер] неизвестный тип пакета: {packet.Type}");
@@ -235,7 +218,6 @@ async Task<int> RunAsync()
         UserDto? self = SafeGetData<UserDto>(authResponse);
         if (self != null) me = self;
 
-        // Фоновое чтение входящих пакетов (занятие 1: «одновременно читаем консоль и входящие»).
         Task readTask = Task.Run(async () =>
         {
             try
@@ -243,22 +225,19 @@ async Task<int> RunAsync()
                 while (!disconnected)
                 {
                     string? frame = await FrameIO.ReadFrameAsync(stream);
-                    if (frame == null) break; // сервер закрыл соединение
+                    if (frame == null) break;
                     PrintPacket(frame);
                 }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
-                // Соединение потеряно — при штатном закрытии это нормально.
             }
             catch (Exception)
             {
-                // Неожиданное — тоже считаем разрывом.
             }
             disconnected = true;
         });
 
-        // Ping раз в 15 секунд (ТЗ 4.3: клиент шлёт ping, сервер отвечает pong).
         using PeriodicTimer pingTimer = new(TimeSpan.FromSeconds(15));
         Task pingTask = Task.Run(async () =>
         {
@@ -267,12 +246,9 @@ async Task<int> RunAsync()
                 while (await pingTimer.WaitForNextTickAsync() && !disconnected)
                     await SendPacketAsync("ping", null);
             }
-            catch (Exception) { /* соединение потеряно или таймер остановлен */ }
+            catch (Exception) {  }
         });
 
-        // Heartbeat (ТЗ 4.4): «MINIMSG ALIVE <токен>» каждые 3 с — чтобы другие видели нас
-        // в сети. Первый сигнал — сразу после аутентификации. Heartbeat best-effort: если
-        // сервер недоступен по UDP, сервер просто не увидит нас в сети.
         UdpClient udp = new();
         Task aliveTask = Task.Run(async () =>
         {
@@ -285,17 +261,15 @@ async Task<int> RunAsync()
                     await Task.Delay(3000);
                 }
             }
-            catch (Exception) { /* сокет закрыт или процесс завершается */ }
-            finally { try { udp.Close(); } catch (Exception) { /* уже закрыт */ } }
+            catch (Exception) {  }
+            finally { try { udp.Close(); } catch (Exception) {  } }
         });
 
-        // --- 3. Список пользователей и история общего чата (ТЗ 4.5.3). ---
         List<UserDto> users = await ShowUsersAsync() ?? new List<UserDto>();
         await ShowHistoryAsync();
         Console.WriteLine();
         Console.WriteLine("Команды: /users — список; /w <логин или #id> <текст> — лично; /quit — выход.");
 
-        // --- 4. Ввод команд. ---
         while (true)
         {
             if (disconnected)
@@ -305,7 +279,7 @@ async Task<int> RunAsync()
             }
             Console.Write("> ");
             string? line = Console.ReadLine();
-            if (line == null) { graceful = true; break; } // stdin закрыт
+            if (line == null) { graceful = true; break; }
             line = line.Trim();
             if (line.Length == 0) continue;
 
@@ -350,14 +324,12 @@ async Task<int> RunAsync()
                 break;
         }
 
-        // Дать задаче чтения завершиться, чтобы не мешала сообщениям очистки.
         await Task.WhenAny(readTask, Task.Delay(500));
     }
     finally
     {
-        // --- 5. Закрытие (ТЗ 4.5.6): закрыть TCP, остановить heartbeat/ping, выполнить logout. ---
         disconnected = true;
-        try { tcp.Close(); } catch (Exception) { /* уже закрыт */ }
+        try { tcp.Close(); } catch (Exception) {  }
 
         (int logoutCode, string logoutBody) = await SendAsync(http, HttpMethod.Post,
             $"{httpBase}/api/auth/logout", body: null, token);
@@ -370,8 +342,6 @@ async Task<int> RunAsync()
     }
     return 0;
 }
-
-// ---------- вспомогательные функции ----------
 
 static async Task<(int Code, string Body)> SendAsync(HttpClient http, HttpMethod method,
     string url, object? body, string? token)
@@ -414,7 +384,7 @@ static async Task<Packet?> ReadPacketWithTimeoutAsync(NetworkStream stream, Time
 static string? ReadPassword()
 {
     if (Console.IsInputRedirected)
-        return Console.ReadLine(); // неинтерактивный запуск (ввод из перенаправленного stdin)
+        return Console.ReadLine();
     StringBuilder sb = new();
     while (true)
     {
@@ -463,8 +433,7 @@ static string ExtractError(string body)
 
 static async Task ObserveAsync(Task task)
 {
-    try { await task; } catch (Exception) { /* соединение закрыто — исключение ожидаемо */ }
+    try { await task; } catch (Exception) {  }
 }
 
-/// <summary>Данные пакета presence (ТЗ 4.3). В Shared не вынесены: ТЗ раздел 2 фиксирует список DTO.</summary>
 sealed record PresenceData(int UserId, string UserName, bool IsOnline);

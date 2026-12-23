@@ -5,7 +5,6 @@
         WindowStartupLocation="CenterScreen"
         Loaded="OnWindowLoaded" Closing="OnWindowClosing">
     <Window.InputBindings>
-        <!-- Отправка по Enter (ТЗ 6.2.4); кнопка «Отправить» — той же командой. -->
         <KeyBinding Key="Enter" Command="{Binding SendCommand}"/>
     </Window.InputBindings>
     <Grid>
@@ -14,7 +13,6 @@
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Слева: «Общий чат» и список пользователей с индикатором «в сети» (ТЗ 6.2.1) -->
         <ListBox Grid.Column="0" ItemsSource="{Binding Conversations}"
                  SelectedItem="{Binding SelectedConversation}"
                  BorderThickness="0,0,1,0" HorizontalContentAlignment="Stretch">
@@ -25,10 +23,10 @@
                                  VerticalAlignment="Center">
                             <Ellipse.Style>
                                 <Style TargetType="Ellipse">
-                                    <Setter Property="Fill" Value="#9E9E9E"/> <!-- серый — не в сети -->
+                                    <Setter Property="Fill" Value="#9E9E9E"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsOnline}" Value="True">
-                                            <Setter Property="Fill" Value="#43A047"/> <!-- зелёная — в сети -->
+                                            <Setter Property="Fill" Value="#43A047"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -42,7 +40,6 @@
             </ListBox.ItemTemplate>
         </ListBox>
 
-        <!-- Справа: лента сообщений, ошибки, ввод, строка состояния -->
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
@@ -62,7 +59,7 @@
                                     <Setter Property="Background" Value="#F5F5F5"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsOwn}" Value="True">
-                                            <Setter Property="Background" Value="#D7F0CE"/> <!-- свои отличаются -->
+                                            <Setter Property="Background" Value="#D7F0CE"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>

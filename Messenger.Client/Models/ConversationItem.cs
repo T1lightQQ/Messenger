@@ -3,11 +3,6 @@ using System.Runtime.CompilerServices;
 
 namespace Messenger.Client.Models;
 
-/// <summary>
-/// Разговор в левой панели (ТЗ 6.2.1): «Общий чат» или диалог с пользователем.
-/// IsOnline — индикатор «в сети» (зелёная/серая точка), UnreadCount — счётчик непрочитанных
-/// у неактивных разговоров (ТЗ 6.2.7).
-/// </summary>
 public sealed class ConversationItem : INotifyPropertyChanged
 {
     public ConversationItem(bool isCommon, int? userId, string userName)
@@ -41,7 +36,6 @@ public sealed class ConversationItem : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Бейдж разговора: число непрочитанных; пусто — бейджа нет.</summary>
     public string UnreadText => UnreadCount > 0 ? UnreadCount.ToString() : "";
 
     public event PropertyChangedEventHandler? PropertyChanged;

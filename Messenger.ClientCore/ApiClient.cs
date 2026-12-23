@@ -6,27 +6,15 @@ using Messenger.Shared;
 
 namespace Messenger.ClientCore;
 
-/// <summary>
-/// Одно понятное исключение на все ошибки сервера (ТЗ 6.1): код HTTP-ответа
-/// или 0 — сервер недоступен (запрос не дошёл: отказ соединения, таймаут).
-/// Текст готов для показа в окне (ТЗ 6.2: «ошибки — текстом в окне»).
-/// </summary>
 public sealed class ApiClientException(int statusCode, string message) : Exception(message)
 {
-    /// <summary>Код HTTP-ответа; 0 — сервер недоступен.</summary>
     public int StatusCode { get; } = statusCode;
 }
 
-/// <summary>
-/// HTTP-клиент (ТЗ 6.1): один HttpClient на всё приложение; LoginAsync запоминает токен
-/// и ставит заголовок Authorization: Bearer для всех последующих запросов; ошибки сервера —
-/// ApiClientException с текстом; сервер недоступен — понятное сообщение, а не падение.
-/// </summary>
 public sealed class ApiClient : IDisposable
 {
     private readonly HttpClient _http;
 
-    /// <summary>Токен последнего успешного входа; null — не вошли или после LogoutAsync.</summary>
     public string? Token { get; private set; }
 
     public ApiClient(string host, int httpPort = Protocol.HttpPort)
@@ -52,10 +40,6 @@ public sealed class ApiClient : IDisposable
     public async Task<List<UserDto>> GetUsersAsync() =>
         await SendAsync<List<UserDto>>(HttpMethod.Get, "api/users");
 
-    /// <summary>
-    /// История (ТЗ 4.2): без <paramref name="withUserId"/> — общий чат; с ним — диалог
-    /// текущего пользователя с указанным. before/take — постраничная загрузка «назад».
-    /// </summary>
     public async Task<List<MessageDto>> GetHistoryAsync(int? withUserId = null, int? beforeId = null, int? take = null)
     {
         List<string> query = new();
@@ -66,7 +50,6 @@ public sealed class ApiClient : IDisposable
         return await SendAsync<List<MessageDto>>(HttpMethod.Get, path);
     }
 
-    /// <summary>Отправка по HTTP (ТЗ 6.1): сервер сохранит и рассылет по TCP (ТЗ 5.7).</summary>
     public async Task<MessageDto> SendMessageAsync(SendMessageRequest request) =>
         await SendAsync<MessageDto>(HttpMethod.Post, "api/messages", request);
 
@@ -103,7 +86,6 @@ public sealed class ApiClient : IDisposable
         return JsonSerializer.Deserialize<T>(json, Protocol.Json)!;
     }
 
-    /// <summary>Сетевой сбой превращает в ApiClientException(0, ...) с понятным текстом (ТЗ 6.1).</summary>
     private async Task<HttpResponseMessage> SendCoreAsync(HttpRequestMessage request)
     {
         try { return await _http.SendAsync(request); }

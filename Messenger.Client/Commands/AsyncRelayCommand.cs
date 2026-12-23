@@ -2,12 +2,6 @@ using System.Windows.Input;
 
 namespace Messenger.Client.Commands;
 
-/// <summary>
-/// Асинхронная команда для кнопок (ТЗ 6.2.3): пока задача выполняется, CanExecute ложен —
-/// кнопки недоступны, «пока идёт запрос, кнопки недоступны». Индикация — в статусном тексте
-/// ViewModel. Исключения из метода.execute перехватывает сама ViewModel
-/// (ТЗ 6.2.3: исключение из async void роняет приложение).
-/// </summary>
 public sealed class AsyncRelayCommand : ICommand
 {
     private readonly Func<Task> _execute;
@@ -22,7 +16,6 @@ public sealed class AsyncRelayCommand : ICommand
 
     public event EventHandler? CanExecuteChanged;
 
-    /// <summary>Идёт ли сейчас запрос (на него переставляются CanExecute кнопок).</summary>
     public bool IsBusy
     {
         get => _isBusy;

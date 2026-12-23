@@ -5,13 +5,6 @@ using Messenger.Shared;
 
 namespace Messenger.Server.Network;
 
-/// <summary>
-/// HTTP-канал (ТЗ 4.2, занятие 3): HttpListener на порту 5080, REST API MiniMessenger.
-/// Сетевой код не содержит SQL: разбирает запрос, достаёт Bearer-токен, вызывает сервисы,
-/// а ApiException превращает в «код + ErrorDto» (ТЗ 5.3). Каждый запрос логируется
-/// в виде «POST /api/auth/login -> 200» (ТЗ 4.2). Префиксы http://localhost:5080/
-/// и http://127.0.0.1:5080/ работают без прав администратора (ТЗ 4.2.6).
-/// </summary>
 public sealed class HttpApiServer(
     AuthService auth,
     UserService users,
@@ -19,10 +12,8 @@ public sealed class HttpApiServer(
     Action<string> log,
     CancellationToken cancellationToken)
 {
-    /// <summary>Тело запроса читаем порциями и ограничиваем 64 КБ (текст сообщения ≤ 2000 символов).</summary>
     private const int MaxBodySize = 64 * 1024;
 
-    /// <summary>Известные пути и разрешённые методы — для 404/405 (ТЗ 4.2).</summary>
     private static readonly Dictionary<string, string[]> Routes = new(StringComparer.OrdinalIgnoreCase)
     {
         ["/api/health"] = ["GET"],
@@ -33,31 +24,19 @@ public sealed class HttpApiServer(
         ["/api/messages"] = ["GET", "POST"],
     };
 
-    /// <summary>
-    /// Доставка сообщений, принятых по HTTP, в TCP (ТЗ 5.7): Program.cs назначает сюда
-    /// метод рассылки TcpChatServer на этапе сшивки каналов (этап 4). До этого сообщения
-    /// только сохраняются в БД.
-    /// </summary>
     public Func<MessageDto, Task>? BroadcastAsync { get; set; }
 
     public async Task RunAsync()
     {
         using var listener = new HttpListener();
-        // Два префикса: «localhost» и «127.0.0.1». http.sys сверяет заголовок Host с
-        // префиксом слушателя («strong host name»): без префикса 127.0.0.1 запросы на
-        // http://127.0.0.1:5080 получали бы 400 «Invalid Hostname». Оба варианта
-        // регистрируются без прав администратора; для «+»/«*» (любой хост, в т.ч. LAN-адрес
-        // из сетевой находки, ТЗ 4.4) нужно правило urlacl — отдельный шаг, не этап 4.
         listener.Prefixes.Add($"http://localhost:{Protocol.HttpPort}/");
         listener.Prefixes.Add($"http://127.0.0.1:{Protocol.HttpPort}/");
         listener.Start();
         log($"Слушаю http://localhost:{Protocol.HttpPort}/ и http://127.0.0.1:{Protocol.HttpPort}/");
 
-        // GetContextAsync не принимает CancellationToken — останавливаем через Abort
-        // (ожидание завершится исключением, которое обработает catch ниже).
         using var stopRegistration = cancellationToken.Register(() =>
         {
-            try { listener.Abort(); } catch { /* слушатель уже закрыт */ }
+            try { listener.Abort(); } catch {  }
         });
 
         try
@@ -71,10 +50,10 @@ public sealed class HttpApiServer(
                 }
                 catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or OperationCanceledException)
                 {
-                    break; // слушатель остановлен — штатное завершение сервера
+                    break;
                 }
 
-                _ = Task.Run(() => HandleAsync(context)); // каждый запрос — своей задачей (занятие 3)
+                _ = Task.Run(() => HandleAsync(context));
             }
         }
         finally
@@ -106,15 +85,21 @@ public sealed class HttpApiServer(
         catch (Exception ex)
         {
             statusCode = 500;
-            log($"Внутренняя ошибка {method} {path}: {ex}"); // подробности — только в консоль сервера (ТЗ 4.2)
+            log($"Внутренняя ошибка {method} {path}: {ex}");
             await WriteJsonSafeAsync(context.Response, 500, new ErrorDto("Внутренняя ошибка сервера"));
         }
         finally
         {
-            log($"{method} {path} -> {statusCode}"); // ТЗ 4.2: печатать каждый запрос
-            context.Response.Close();                 // ОБЯЗАТЕЛЬНО, иначе клиент будет ждать (занятие 3)
+            if (!IsRoutinePoll(method, path))
+                log($"{method} {path} -> {statusCode}");
+            context.Response.Close();
         }
     }
+
+    private static bool IsRoutinePoll(string method, string path) =>
+        method.Equals("GET", StringComparison.OrdinalIgnoreCase) &&
+        (path.Equals("/api/users", StringComparison.OrdinalIgnoreCase) ||
+         path.Equals("/api/health", StringComparison.OrdinalIgnoreCase));
 
     private async Task<int> RouteAsync(HttpListenerContext context, string method, string path)
     {
@@ -143,8 +128,6 @@ public sealed class HttpApiServer(
             _ => throw new InvalidOperationException($"Маршрут {route} не реализован"),
         };
     }
-
-    // --- Обработчики эндпоинтов (ТЗ 4.2) -------------------------------------
 
     private async Task<int> HandleHealthAsync(HttpListenerContext context)
     {
@@ -178,7 +161,7 @@ public sealed class HttpApiServer(
     {
         (string token, _) = await RequireAuthAsync(context.Request);
         await auth.LogoutAsync(token, cancellationToken);
-        context.Response.StatusCode = 204; // без тела
+        context.Response.StatusCode = 204;
         return 204;
     }
 
@@ -207,7 +190,6 @@ public sealed class HttpApiServer(
         SendMessageRequest request = await ReadBodyAsync<SendMessageRequest>(context.Request);
         MessageDto saved = await messages.SaveAsync(sender, request, cancellationToken);
 
-        // ТЗ 5.7: сообщение, принятое по HTTP, тоже рассылается по TCP.
         if (BroadcastAsync != null)
             await BroadcastAsync(saved);
 
@@ -215,9 +197,6 @@ public sealed class HttpApiServer(
         return 201;
     }
 
-    // --- Авторизация ---------------------------------------------------------
-
-    /// <summary>Достать Bearer-токен и проверить его; иначе ApiException(401).</summary>
     private async Task<(string Token, AuthUser User)> RequireAuthAsync(HttpListenerRequest request)
     {
         string token = ExtractToken(request)
@@ -238,8 +217,6 @@ public sealed class HttpApiServer(
         string token = header[bearerPrefix.Length..].Trim();
         return token.Length == 0 ? null : token;
     }
-
-    // --- Разбор тела и параметров запроса --------------------------------------
 
     private async Task<T> ReadBodyAsync<T>(HttpListenerRequest request) where T : class
     {
@@ -282,10 +259,8 @@ public sealed class HttpApiServer(
         if (raw == null) return MessageService.DefaultTake;
         if (!int.TryParse(raw, out int value))
             throw new ApiException(400, "Параметр take должен быть целым числом");
-        return value; // диапазон 1–100 проверяет MessageService (ТЗ 4.2)
+        return value;
     }
-
-    // --- Запись ответа ---------------------------------------------------------
 
     private static async Task WriteJsonSafeAsync(HttpListenerResponse response, int statusCode, object? body)
     {
@@ -295,7 +270,6 @@ public sealed class HttpApiServer(
         }
         catch (Exception)
         {
-            // Клиент уже отключился — писать некуда; ошибку глотаем, чтобы не ронять задачу.
         }
     }
 
@@ -304,7 +278,7 @@ public sealed class HttpApiServer(
         response.StatusCode = statusCode;
         if (body == null)
         {
-            response.ContentLength64 = 0; // 204 — без тела
+            response.ContentLength64 = 0;
             return;
         }
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(body, Protocol.Json);
