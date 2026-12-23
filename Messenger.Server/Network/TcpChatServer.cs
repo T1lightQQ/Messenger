@@ -257,6 +257,7 @@ public sealed class TcpChatServer
         }
     }
 
+    // Сервер принимает сообщение и передает его другим пользователям
     private async Task HandleSendAsync(Connection conn, Packet packet)
     {
         if (packet.Data == null)

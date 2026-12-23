@@ -287,6 +287,7 @@ public sealed class ChatViewModel : INotifyPropertyChanged
         }
     }
 
+    // Отправка сообщения
     private async Task SendAsync()
     {
         ConversationItem? conversation = SelectedConversation;

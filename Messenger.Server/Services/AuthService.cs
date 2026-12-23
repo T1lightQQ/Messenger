@@ -19,6 +19,7 @@ public sealed class AuthService(DbFactory dbFactory, PresenceService presence)
 
     private sealed record CachedToken(AuthUser User, DateTime ExpiresAtUtc);
 
+    // Регистрация пользователя
     public async Task<UserDto> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
         string userName = request.UserName ?? "";
@@ -47,6 +48,7 @@ public sealed class AuthService(DbFactory dbFactory, PresenceService presence)
         return ToDto(user, isOnline: false);
     }
 
+    // Вход пользователя в систему
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken ct = default)
     {
         await using var db = dbFactory.Create();
@@ -73,6 +75,7 @@ public sealed class AuthService(DbFactory dbFactory, PresenceService presence)
         return new LoginResponse(token, ToDto(user, presence.IsOnline(user.Id)));
     }
 
+    // Выход пользователя из системы
     public async Task LogoutAsync(string token, CancellationToken ct = default)
     {
         await using var db = dbFactory.Create();

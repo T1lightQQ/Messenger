@@ -10,6 +10,7 @@ public sealed class MessageService(DbFactory dbFactory)
     public const int DefaultTake = 50;
     public const int MaxTake = 100;
 
+    // Сохранение сообщения в базе данных
     public async Task<MessageDto> SaveAsync(AuthUser sender, SendMessageRequest request, CancellationToken ct = default)
     {
         string text = request.Text ?? "";
