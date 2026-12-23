@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Messenger.Client/Messenger.Client.csproj" />
+  <Project Path="Messenger.ClientCore/Messenger.ClientCore.csproj" />
+  <Project Path="Messenger.Server/Messenger.Server.csproj" />
+  <Project Path="Messenger.Shared/Messenger.Shared.csproj" />
+</Solution>
